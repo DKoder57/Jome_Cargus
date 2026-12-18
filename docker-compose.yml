@@ -1,0 +1,65 @@
+name: jomecargus
+
+# Configurações de segurança aplicadas a todos os serviços
+x-seguranca: &seguranca
+  init: true                              # encerra direito com Ctrl+C
+  cap_drop: [ALL]                         # remove privilégios especiais do Linux
+  security_opt: ["no-new-privileges:true"]
+  restart: "no"
+
+x-usuario: &usuario                       # mesmo UID/GID do seu usuário no host
+  HOST_UID: ${HOST_UID:-1000}
+  HOST_GID: ${HOST_GID:-1000}
+
+services:
+  backend:
+    <<: *seguranca
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+      args: *usuario
+    ports:
+      - "127.0.0.1:8000:8000"             # só acessível por esta máquina
+    environment:
+      WATCHFILES_FORCE_POLLING: ${POLLING:-false}
+    volumes:
+      - ./backend:/app                    # código-fonte (hot reload)
+
+  site:
+    <<: *seguranca
+    build:
+      context: ./site
+      dockerfile: Dockerfile.dev
+      args: *usuario
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # As páginas do site buscam dados no SERVIDOR do Next (dentro deste container),
+      # onde "localhost" não é o backend. Aqui o backend é alcançado pelo nome do serviço.
+      NEXT_PUBLIC_API_URL: http://backend:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: ${POLLING:-false}
+    volumes:
+      - ./site:/app
+      - site_node_modules:/app/node_modules   # dependências ficam só no Docker
+    depends_on: [backend]
+
+  app:
+    <<: *seguranca
+    build:
+      context: ./app
+      dockerfile: Dockerfile.dev
+      args: *usuario
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      # O JomeFit roda no NAVEGADOR, que enxerga o backend em localhost:8000 (porta publicada)
+      CHOKIDAR_USEPOLLING: ${POLLING:-false}
+    volumes:
+      - ./app:/app
+      - app_node_modules:/app/node_modules
+    depends_on: [backend]
+
+volumes:
+  site_node_modules:
+  app_node_modules:
